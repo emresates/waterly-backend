@@ -26,9 +26,10 @@ public class QuestService(AppDbContext db, TimeProvider timeProvider) : IQuestSe
         };
     }
 
-    public async Task<List<DailyQuestResponse>> CompleteReachedAsync(Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
+    public async Task<List<DailyQuestResponse>> CompleteReachedAsync(Guid userId, DateTimeOffset now, CancellationToken cancellationToken,
+        QuestUserContext? known = null)
     {
-        var day = await LoadTodayAsync(userId, cancellationToken);
+        var day = await LoadTodayAsync(userId, cancellationToken, known);
         var newlyCompleted = new List<DailyQuestResponse>();
         foreach (var progress in day.Progress.Where(p => p.Reached && !day.Completed.ContainsKey(p.Definition.Code)))
         {
@@ -50,9 +51,10 @@ public class QuestService(AppDbContext db, TimeProvider timeProvider) : IQuestSe
 
     private sealed record TodayState(DateOnly Date, List<QuestProgress> Progress, Dictionary<string, UserDailyQuest> Completed);
 
-    private async Task<TodayState> LoadTodayAsync(Guid userId, CancellationToken cancellationToken)
+    private async Task<TodayState> LoadTodayAsync(Guid userId, CancellationToken cancellationToken, QuestUserContext? known = null)
     {
-        var timeZone = await db.Users.AsNoTracking()
+        var timeZone = known?.TimeZone
+                       ?? await db.Users.AsNoTracking()
                            .Where(u => u.Id == userId)
                            .Select(u => u.TimeZone)
                            .FirstOrDefaultAsync(cancellationToken)
@@ -60,12 +62,13 @@ public class QuestService(AppDbContext db, TimeProvider timeProvider) : IQuestSe
         var today = DateTimeHelper.GetToday(timeProvider, timeZone);
 
         // Same goal rule as GoalService (read directly: GoalService depends on the achievement service).
-        var goals = await db.HydrationGoals.AsNoTracking()
-            .Where(g => g.UserId == userId)
-            .OrderBy(g => g.EffectiveFrom)
-            .ThenBy(g => g.CreatedAt)
-            .Select(g => new GoalSnapshot(g.TargetMl, g.EffectiveFrom, g.CreatedAt))
-            .ToListAsync(cancellationToken);
+        var goals = known?.Goals
+                    ?? await db.HydrationGoals.AsNoTracking()
+                        .Where(g => g.UserId == userId)
+                        .OrderBy(g => g.EffectiveFrom)
+                        .ThenBy(g => g.CreatedAt)
+                        .Select(g => new GoalSnapshot(g.TargetMl, g.EffectiveFrom, g.CreatedAt))
+                        .ToListAsync(cancellationToken);
         var goalMl = AchievementMetricsCalculator.GoalFor(goals, today);
 
         var rows = await db.WaterIntakes.AsNoTracking()

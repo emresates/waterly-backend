@@ -99,9 +99,9 @@ public class PreferenceService(AppDbContext db, IAchievementService achievementS
 
     // ---------------------------------------------------------------------------
 
-    private sealed class Catalog(List<Reward> rewards, Dictionary<int, DateTimeOffset> owned)
+    private sealed class Catalog(IReadOnlyList<Reward> rewards, Dictionary<int, DateTimeOffset> owned)
     {
-        public List<Reward> Rewards { get; } = rewards;
+        public IReadOnlyList<Reward> Rewards { get; } = rewards;
         public Dictionary<int, Reward> ById { get; } = rewards.ToDictionary(r => r.Id);
         public Dictionary<int, DateTimeOffset> Owned { get; } = owned;
 
@@ -110,7 +110,7 @@ public class PreferenceService(AppDbContext db, IAchievementService achievementS
 
     private async Task<Catalog> LoadCatalogAsync(Guid userId, CancellationToken cancellationToken)
     {
-        var rewards = await db.Rewards.AsNoTracking().OrderBy(r => r.Id).ToListAsync(cancellationToken);
+        var rewards = await CatalogCache.RewardsAsync(db, cancellationToken);
         var owned = await db.UserRewards
             .AsNoTracking()
             .Where(ur => ur.UserId == userId)

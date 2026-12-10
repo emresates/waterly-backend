@@ -103,7 +103,7 @@ public partial class AchievementService(AppDbContext db, TimeProvider timeProvid
 
     public async Task<AchievementSummaryResponse> GetSummaryAsync(Guid userId, CancellationToken cancellationToken)
     {
-        var total = await db.Achievements.CountAsync(a => a.IsActive, cancellationToken);
+        var total = (await CatalogCache.AchievementsAsync(db, cancellationToken)).Count(a => a.IsActive);
         var unlocked = await db.UserAchievements
             .AsNoTracking()
             .Where(ua => ua.UserId == userId && ua.Achievement.IsActive)
@@ -294,8 +294,7 @@ public partial class AchievementService(AppDbContext db, TimeProvider timeProvid
         var now = timeProvider.GetUtcNow();
 
         // From here on, other evaluations of the same user wait until this transaction ends.
-        await LockUserProgressAsync(userId, now, cancellationToken);
-        var progress = await db.UserProgress.AsNoTracking().FirstAsync(p => p.UserId == userId, cancellationToken);
+        var progress = await LockUserProgressAsync(userId, now, cancellationToken);
         var previousLevel = progress.Level;
 
         // Metrics are read after the lock, so they include everything committed by earlier requests.
@@ -336,15 +335,15 @@ public partial class AchievementService(AppDbContext db, TimeProvider timeProvid
         }
 
         // Today's daily quests that are reached now pay their XP too.
-        var completedQuests = await questService.CompleteReachedAsync(userId, now, cancellationToken);
+        var completedQuests = await questService.CompleteReachedAsync(userId, now, cancellationToken,
+            new QuestUserContext(state.TimeZone, state.Goals));
 
         await db.SaveChangesAsync(cancellationToken);
 
         // XP is the sum of what was earned (achievements + daily quests), so it can never be counted twice
         // and repairs itself if it ever drifted.
-        var totalXp = await db.UserAchievements
-                          .Where(ua => ua.UserId == userId)
-                          .SumAsync(ua => ua.Achievement.XpReward, cancellationToken)
+        var achievementXp = state.Unlocked.Keys.Sum(id => state.CatalogById.TryGetValue(id, out var a) ? a.XpReward : 0);
+        var totalXp = achievementXp
                       + await db.UserDailyQuests
                           .Where(q => q.UserId == userId)
                           .SumAsync(q => q.XpReward, cancellationToken);
@@ -362,7 +361,11 @@ public partial class AchievementService(AppDbContext db, TimeProvider timeProvid
                     .SetProperty(p => p.UpdatedAt, now), cancellationToken);
         }
 
-        var newRewards = await UnlockRewardsAsync(userId, level, now, cancellationToken);
+        var unlockedCodes = state.Unlocked.Keys
+            .Select(id => state.CatalogById.TryGetValue(id, out var a) ? a.Code : null)
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
+        var newRewards = await UnlockRewardsAsync(userId, level, unlockedCodes, now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
 
         if (transaction is not null)
@@ -381,8 +384,8 @@ public partial class AchievementService(AppDbContext db, TimeProvider timeProvid
         };
     }
 
-    // Makes sure the user's UserProgress row exists, then locks it until the transaction ends.
-    private async Task LockUserProgressAsync(Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
+    // Makes sure the user's UserProgress row exists, then locks it until the transaction ends and returns it.
+    private async Task<UserProgress> LockUserProgressAsync(Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO "UserProgress" ("Id", "UserId", "TotalXp", "Level", "UpdatedAt")
@@ -390,26 +393,24 @@ public partial class AchievementService(AppDbContext db, TimeProvider timeProvid
             ON CONFLICT ("UserId") DO NOTHING
             """, cancellationToken);
 
-        await db.Database.ExecuteSqlAsync($"""
-            SELECT 1 FROM "UserProgress" WHERE "UserId" = {userId} FOR UPDATE
-            """, cancellationToken);
+        // Not composed further (no LIMIT wrapper), so FOR UPDATE stays on the outer query.
+        var rows = await db.UserProgress
+            .FromSql($"""SELECT * FROM "UserProgress" WHERE "UserId" = {userId} FOR UPDATE""")
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+        return rows.Single();
     }
 
-    private async Task<List<RewardResponse>> UnlockRewardsAsync(Guid userId, int level, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<List<RewardResponse>> UnlockRewardsAsync(Guid userId, int level, IReadOnlySet<string> unlockedCodes,
+        DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var unlockedCodes = (await db.UserAchievements
-                .Where(ua => ua.UserId == userId)
-                .Select(ua => ua.Achievement.Code)
-                .ToListAsync(cancellationToken))
-            .ToHashSet(StringComparer.Ordinal);
-
         var owned = (await db.UserRewards
                 .Where(ur => ur.UserId == userId)
                 .Select(ur => ur.RewardId)
                 .ToListAsync(cancellationToken))
             .ToHashSet();
 
-        var rewards = await db.Rewards.AsNoTracking().OrderBy(r => r.Id).ToListAsync(cancellationToken);
+        var rewards = await CatalogCache.RewardsAsync(db, cancellationToken);
         var earned = rewards
             .Where(r => !owned.Contains(r.Id) && IsRewardEarned(r, level, unlockedCodes))
             .ToList();
@@ -439,9 +440,20 @@ public partial class AchievementService(AppDbContext db, TimeProvider timeProvid
     // Metrics (read-only)
     // =====================================================================================
 
-    private sealed class EvaluationState(List<Achievement> achievements, Dictionary<int, UserAchievement> unlocked, AchievementMetrics metrics)
+    private sealed class EvaluationState(
+        IReadOnlyList<Achievement> catalog,
+        List<Achievement> achievements,
+        Dictionary<int, UserAchievement> unlocked,
+        AchievementMetrics metrics,
+        string timeZone,
+        IReadOnlyList<GoalSnapshot> goals)
     {
+        // Every achievement (also retired ones), for XP and codes of what the user unlocked.
+        public Dictionary<int, Achievement> CatalogById { get; } = catalog.ToDictionary(a => a.Id);
+        // Active achievements only, in SortOrder.
         public List<Achievement> Achievements { get; } = achievements;
+        public string TimeZone { get; } = timeZone;
+        public IReadOnlyList<GoalSnapshot> Goals { get; } = goals;
         public Dictionary<int, UserAchievement> Unlocked { get; } = unlocked;
         public AchievementMetrics Metrics { get; } = metrics;
         public HashSet<int> SecretIds { get; } = achievements.Where(a => a.IsSecret).Select(a => a.Id).ToHashSet();
@@ -449,23 +461,21 @@ public partial class AchievementService(AppDbContext db, TimeProvider timeProvid
 
     private async Task<EvaluationState> LoadStateAsync(Guid userId, CancellationToken cancellationToken)
     {
-        var achievements = await db.Achievements
-            .AsNoTracking()
-            .Where(a => a.IsActive)
-            .OrderBy(a => a.SortOrder)
-            .ToListAsync(cancellationToken);
+        var catalog = await CatalogCache.AchievementsAsync(db, cancellationToken);
+        var achievements = catalog.Where(a => a.IsActive).ToList();
 
         var unlocked = await db.UserAchievements
             .AsNoTracking()
             .Where(ua => ua.UserId == userId)
             .ToDictionaryAsync(ua => ua.AchievementId, cancellationToken);
 
-        var metrics = await ComputeMetricsAsync(userId, cancellationToken);
-        return new EvaluationState(achievements, unlocked, metrics);
+        var (metrics, timeZone, goals) = await ComputeMetricsAsync(userId, cancellationToken);
+        return new EvaluationState(catalog, achievements, unlocked, metrics, timeZone, goals);
     }
 
     // A handful of small queries. Water is aggregated per day inside PostgreSQL; individual intakes are never loaded.
-    private async Task<AchievementMetrics> ComputeMetricsAsync(Guid userId, CancellationToken cancellationToken)
+    private async Task<(AchievementMetrics Metrics, string TimeZone, List<GoalSnapshot> Goals)> ComputeMetricsAsync(
+        Guid userId, CancellationToken cancellationToken)
     {
         var user = await db.Users
                        .AsNoTracking()
@@ -542,7 +552,7 @@ public partial class AchievementService(AppDbContext db, TimeProvider timeProvid
             && a.Source != ActivitySource.Manual
             && (a.Steps > 0 || a.ExerciseMinutes > 0), cancellationToken);
 
-        return AchievementMetricsCalculator.Calculate(new AchievementMetricsInput
+        var metrics = AchievementMetricsCalculator.Calculate(new AchievementMetricsInput
         {
             Today = DateTimeHelper.GetToday(timeProvider, user.TimeZone),
             RegistrationDate = DateTimeHelper.ToLocalDate(user.CreatedAt, user.TimeZone),
@@ -555,6 +565,7 @@ public partial class AchievementService(AppDbContext db, TimeProvider timeProvid
             Reminder = reminder,
             HealthConnected = healthConnected
         });
+        return (metrics, user.TimeZone, goals);
     }
 
     private static long GetUnlockValue(Achievement achievement, EvaluationState state, IReadOnlySet<int> unlockedIds) =>
@@ -633,9 +644,8 @@ public partial class AchievementService(AppDbContext db, TimeProvider timeProvid
 
     private async Task<bool> OwnsBottleThemeAsync(Guid userId, string assetKey, CancellationToken cancellationToken)
     {
-        var theme = await db.Rewards
-            .AsNoTracking()
-            .FirstOrDefaultAsync(r => r.AssetKey == assetKey && r.RewardType == RewardType.BottleTheme, cancellationToken);
+        var theme = (await CatalogCache.RewardsAsync(db, cancellationToken))
+            .FirstOrDefault(r => r.AssetKey == assetKey && r.RewardType == RewardType.BottleTheme);
 
         return theme is not null
                && (RewardCatalog.IsStarter(theme)
