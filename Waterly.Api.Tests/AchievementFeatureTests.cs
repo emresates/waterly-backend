@@ -99,7 +99,9 @@ public partial class AchievementFeatureTests(DatabaseFixture database) : IDispos
         Assert.Equal(76, unlocked.Count);
 
         var progress = await context.Achievements.GetUserProgressAsync(userId, CancellationToken.None);
-        Assert.Equal(AchievementCatalog.All.Sum(a => a.XpReward), progress.TotalXp);
+        // All achievement XP, plus the daily quests completed along the way.
+        var questXp = await context.Db.UserDailyQuests.Where(q => q.UserId == userId).SumAsync(q => q.XpReward);
+        Assert.Equal(AchievementCatalog.All.Sum(a => a.XpReward) + questXp, progress.TotalXp);
         Assert.Equal(100, progress.Level);
         Assert.True(progress.IsMaxLevel);
 

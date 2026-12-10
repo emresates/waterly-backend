@@ -540,8 +540,11 @@ public class AchievementTests(DatabaseFixture database)
 
         // WELCOME 10, FIRST_DROP 10, FIRST_GLASS 15, FIRST_DAY_500 20, FIRST_HALF_GOAL 20, FIRST_GOAL 50,
         // TOTAL_ML_1000 20, GLASSES_1 10, GLASSES_5 25 = 180 XP, + 700 granted, and the 11 achievements now
-        // earned unlock SECRET_ACHIEVEMENTS_10 (200) and with it SECRET_FIRST (100) = 1180 XP = level 8 (1111..1357).
-        Assert.Equal(1180, result.Gamification!.Progress.TotalXp);
+        // earned unlock SECRET_ACHIEVEMENTS_10 (200) and with it SECRET_FIRST (100) = 1180 XP, + the daily
+        // quests it completes (25..65) = level 8 (1111..1357) either way.
+        var questXp = result.Gamification!.CompletedQuests.Sum(q => q.XpReward);
+        Assert.InRange(questXp, 25, 65);
+        Assert.Equal(1180 + questXp, result.Gamification.Progress.TotalXp);
         Assert.Equal(8, result.Gamification.Progress.Level);
         Assert.Equal(["BOTTLE_SKY_BLUE"], result.Gamification.NewRewards.Select(r => r.Code));
         Assert.Equal("bottle_sky_blue", result.Gamification.NewRewards[0].AssetKey);
@@ -625,9 +628,13 @@ public class AchievementTests(DatabaseFixture database)
         {
             var results = await Task.WhenAll(contexts.Select(c => c.Achievements.EvaluateAchievementsAsync(userId, CancellationToken.None)));
 
-            // Exactly one evaluation unlocked the achievements; the others found nothing new.
+            // Exactly one evaluation unlocked the achievements and completed the quests; the others found nothing new.
+            // 180 achievement XP + the daily quests 2000 ml completes (GOAL_COMPLETE and, depending on the
+            // user's quests for the day, maybe one more).
             Assert.Single(results, r => r.NewlyUnlocked.Count > 0);
-            Assert.All(results, r => Assert.Equal(180, r.Progress.TotalXp));
+            Assert.Single(results, r => r.CompletedQuests.Count > 0);
+            var questXp = results.SelectMany(r => r.CompletedQuests).Sum(q => q.XpReward);
+            Assert.All(results, r => Assert.Equal(180 + questXp, r.Progress.TotalXp));
         }
         finally
         {
@@ -637,7 +644,10 @@ public class AchievementTests(DatabaseFixture database)
             }
         }
 
-        await AssertXpIsConsistentAsync(setup, userId, 180);
+        await AssertXpIsConsistentAsync(setup, userId);
+        var codes = await setup.Db.UserDailyQuests.Where(q => q.UserId == userId).Select(q => q.QuestCode).ToListAsync();
+        Assert.Contains(DailyQuestCatalog.GoalComplete, codes);
+        Assert.Equal(codes.Count, codes.Distinct().Count());
         Assert.Equal(1, await setup.Db.UserProgress.CountAsync(p => p.UserId == userId));
     }
 
@@ -737,9 +747,13 @@ public class AchievementTests(DatabaseFixture database)
     private static async Task AssertXpIsConsistentAsync(ServiceTestContext context, Guid userId, int? expectedXp = null)
     {
         var progress = await context.Db.UserProgress.AsNoTracking().SingleAsync(p => p.UserId == userId);
+        // XP = achievements + daily quests.
         var earned = await context.Db.UserAchievements.AsNoTracking()
-            .Where(ua => ua.UserId == userId)
-            .SumAsync(ua => ua.Achievement.XpReward);
+                         .Where(ua => ua.UserId == userId)
+                         .SumAsync(ua => ua.Achievement.XpReward)
+                     + await context.Db.UserDailyQuests.AsNoTracking()
+                         .Where(q => q.UserId == userId)
+                         .SumAsync(q => q.XpReward);
 
         Assert.Equal(earned, progress.TotalXp);
         Assert.Equal(LevelCalculator.LevelFor(earned), progress.Level);

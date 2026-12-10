@@ -83,40 +83,20 @@ public class StatisticsService(
         // Oldest first, one entry per day, days without water included (they break a streak).
         var days = await hydrationService.GetDailyProgressRangeAsync(userId, start, today, cancellationToken);
 
-        var longestStreak = 0;
-        var runningStreak = 0;
-        DateOnly? lastCompletedDate = null;
-        foreach (var day in days)
-        {
-            if (day.GoalCompleted)
-            {
-                runningStreak++;
-                longestStreak = Math.Max(longestStreak, runningStreak);
-                lastCompletedDate = day.Date;
-            }
-            else
-            {
-                runningStreak = 0;
-            }
-        }
-
-        // Today is still in progress: if the goal is not reached yet, the streak continues from yesterday
-        // instead of dropping to zero. It only breaks once a whole day passes without reaching the goal.
         var todayCompleted = days[^1].GoalCompleted;
-        var currentStreak = 0;
-        var index = todayCompleted ? days.Count - 1 : days.Count - 2;
-        while (index >= 0 && days[index].GoalCompleted)
-        {
-            currentStreak++;
-            index--;
-        }
+        var streak = StreakCalculator.Calculate(days.Where(d => d.GoalCompleted).Select(d => d.Date), today);
 
         return new StreakResponse
         {
-            CurrentStreak = currentStreak,
-            LongestStreak = longestStreak,
+            CurrentStreak = streak.Current,
+            LongestStreak = streak.Longest,
             TodayCompleted = todayCompleted,
-            LastCompletedDate = lastCompletedDate
+            LastCompletedDate = streak.LastCompletedDate,
+            FreezesAvailable = streak.FreezesAvailable,
+            MaxFreezes = StreakCalculator.MaxFreezes,
+            DaysUntilNextFreeze = streak.DaysUntilNextFreeze,
+            // Recent ones only: enough for the app to mark them in the calendar.
+            FrozenDates = streak.FrozenDates.Where(d => d >= today.AddDays(-62)).ToList()
         };
     }
 

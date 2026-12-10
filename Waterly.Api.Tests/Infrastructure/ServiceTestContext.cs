@@ -24,6 +24,7 @@ public sealed class ServiceTestContext : IAsyncDisposable
     public HealthService Health { get; }
     public ReminderService Reminders { get; }
     public AchievementService Achievements { get; }
+    public QuestService Quests { get; }
     public PreferenceService Preferences { get; }
 
     public ServiceTestContext(DatabaseFixture database, DateTimeOffset now)
@@ -39,7 +40,8 @@ public sealed class ServiceTestContext : IAsyncDisposable
         });
         var passwordHasher = new PasswordHasher<User>();
 
-        Achievements = new AchievementService(Db, Clock, NullLogger<AchievementService>.Instance);
+        Quests = new QuestService(Db, Clock);
+        Achievements = new AchievementService(Db, Clock, Quests, NullLogger<AchievementService>.Instance);
         Users = new UserService(Db, passwordHasher, Clock);
         Auth = new AuthService(Db, new TokenService(jwtOptions, Clock), passwordHasher, jwtOptions, Achievements, Clock, NullLogger<AuthService>.Instance);
         Goals = new GoalService(Db, Users, Achievements, Clock);

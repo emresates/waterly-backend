@@ -1785,6 +1785,37 @@ namespace Waterly.Api.Migrations
                     b.ToTable("UserAchievementEvents", (string)null);
                 });
 
+            modelBuilder.Entity("Waterly.Api.Models.UserDailyQuest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("LocalDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("QuestCode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("XpReward")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "LocalDate", "QuestCode")
+                        .IsUnique();
+
+                    b.ToTable("UserDailyQuests", (string)null);
+                });
+
             modelBuilder.Entity("Waterly.Api.Models.UserPreferences", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2010,6 +2041,17 @@ namespace Waterly.Api.Migrations
                 });
 
             modelBuilder.Entity("Waterly.Api.Models.UserAchievementEvent", b =>
+                {
+                    b.HasOne("Waterly.Api.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Waterly.Api.Models.UserDailyQuest", b =>
                 {
                     b.HasOne("Waterly.Api.Models.User", "User")
                         .WithMany()

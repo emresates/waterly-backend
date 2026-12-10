@@ -20,6 +20,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<UserReward> UserRewards => Set<UserReward>();
     public DbSet<UserAchievementEvent> UserAchievementEvents => Set<UserAchievementEvent>();
     public DbSet<UserPreferences> UserPreferences => Set<UserPreferences>();
+    public DbSet<UserDailyQuest> UserDailyQuests => Set<UserDailyQuest>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -37,6 +38,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         ConfigureUserReward(modelBuilder);
         ConfigureUserAchievementEvent(modelBuilder);
         ConfigureUserPreferences(modelBuilder);
+        ConfigureUserDailyQuest(modelBuilder);
     }
 
     // DateTimeOffset -> "timestamp with time zone" (always UTC)
@@ -199,6 +201,24 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.HasIndex(a => a.Code).IsUnique();
 
             entity.HasData(AchievementCatalog.All);
+        });
+    }
+
+    private static void ConfigureUserDailyQuest(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<UserDailyQuest>(entity =>
+        {
+            entity.ToTable("UserDailyQuests");
+            entity.HasKey(q => q.Id);
+
+            entity.Property(q => q.LocalDate).HasColumnType("date");
+            entity.Property(q => q.QuestCode).HasMaxLength(40).IsRequired();
+            entity.Property(q => q.CompletedAt).HasColumnType("timestamp with time zone");
+
+            // A quest pays out once per day, even with parallel requests.
+            entity.HasIndex(q => new { q.UserId, q.LocalDate, q.QuestCode }).IsUnique();
+
+            entity.HasOne(q => q.User).WithMany().HasForeignKey(q => q.UserId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 

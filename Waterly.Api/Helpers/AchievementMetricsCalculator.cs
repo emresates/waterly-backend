@@ -168,47 +168,30 @@ public static class AchievementMetricsCalculator
         CalculateStreaks(completedDates, input.Today, metrics);
     }
 
-    // Same rules as StatisticsService.GetStreakAsync: an unfinished today does not break the current streak.
-    // Unlocking uses the longest streak ever, so reaching 30 days at once also unlocks 2, 3, 7, 10, 14 and 21.
+    // Same rules as StatisticsService.GetStreakAsync (StreakCalculator, streak freezes included): an
+    // unfinished today does not break the current streak. Unlocking uses the longest streak ever,
+    // so reaching 30 days at once also unlocks 2, 3, 7, 10, 14 and 21.
     private static void CalculateStreaks(List<DateOnly> completedDates, DateOnly today, AchievementMetrics metrics)
     {
-        int longest = 0, running = 0;
         var secondChance = false;
         DateOnly? previous = null;
 
         foreach (var date in completedDates)
         {
-            if (previous is { } prev && date.DayNumber - prev.DayNumber == 1)
+            // A gap of at least one full day without the goal, followed by a completed day.
+            if (previous is { } earlier && date.DayNumber - earlier.DayNumber >= 2)
             {
-                running++;
-            }
-            else
-            {
-                // A gap of at least one full day without the goal, followed by a completed day.
-                if (previous is { } earlier && date.DayNumber - earlier.DayNumber >= 2)
-                {
-                    secondChance = true;
-                }
-
-                running = 1;
+                secondChance = true;
             }
 
-            longest = Math.Max(longest, running);
             previous = date;
         }
 
-        var completed = completedDates.ToHashSet();
-        var cursor = completed.Contains(today) ? today : today.AddDays(-1);
-        var current = 0;
-        while (completed.Contains(cursor))
-        {
-            current++;
-            cursor = cursor.AddDays(-1);
-        }
+        var streak = StreakCalculator.Calculate(completedDates, today);
 
-        metrics[AchievementMetric.StreakDays] = longest;
+        metrics[AchievementMetric.StreakDays] = streak.Longest;
         metrics[AchievementMetric.SecondChance] = secondChance ? 1 : 0;
-        metrics.CurrentStreak = current;
+        metrics.CurrentStreak = streak.Current;
     }
 
     // An active day is a day with a successful session, an app open, or a water intake recorded on that day.

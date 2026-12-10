@@ -271,7 +271,8 @@ Hata kodları: `userNotFound`, `emailAlreadyExists`, `invalidCredentials`, `inva
 | GET | `/api/statistics/daily` | `?date` — saatlik dağılım dahil |
 | GET | `/api/statistics/weekly` | `?endDate` — son 7 gün |
 | GET | `/api/statistics/monthly` | Parametresiz son 30 gün, veya `?year=2026&month=11` |
-| GET | `/api/statistics/streak` | `currentStreak`, `longestStreak` |
+| GET | `/api/statistics/streak` | `currentStreak`, `longestStreak`, seri koruma: `freezesAvailable`, `maxFreezes`, `daysUntilNextFreeze`, `frozenDates` |
+| GET | `/api/quests/today` | Bugünün 3 günlük görevi ve ilerlemesi |
 | POST / GET | `/api/health/activity` | Günlük aktivite özetleri gönder / listele |
 | GET | `/api/health/recommendation` | `?date` — aktivite bazlı, otomatik değişiklik yapmayan öneri |
 | GET | `/health` | Sunucu ve veritabanı durumu (auth gerekmez) |
@@ -380,11 +381,17 @@ Ne zaman çalışır: kayıt, giriş, günün ilk token yenilemesi, su ekleme / 
 `Threshold(level) = round(60 * (level - 1)^1.5)` toplam XP eşiğidir: Level 1 = 0, Level 2 = 60, Level 5 = 480, Level 10 = 1620, Level 20 = 4969, Level 50 = 20580, Level 100 = 59102 XP. Seviye 100'de sabitlenir, XP artmaya devam eder. Bir işlemde birden fazla seviye atlanabilir. Katalogdaki toplam XP 74.965'tir.
 
 ```json
-{ "level": 13, "totalXp": 800, "currentLevelXp": 720, "nextLevelXp": 845, "xpIntoLevel": 80,
-  "xpToNextLevel": 45, "progressPercentage": 64.0, "maxLevel": 100, "isMaxLevel": false }
+{ "level": 6, "totalXp": 800, "currentLevelXp": 671, "nextLevelXp": 882, "xpIntoLevel": 129,
+  "xpToNextLevel": 82, "progressPercentage": 61.1, "maxLevel": 100, "isMaxLevel": false }
 ```
 
-XP yalnızca sunucuda hesaplanır. İstemci XP, seviye veya başarım kodu gönderemez; her başarım tek seferliktir, bu yüzden sınırsız XP yolu yoktur. Hedef üzerindeki su ekstra XP vermez.
+XP yalnızca sunucuda hesaplanır. İstemci XP, seviye veya başarım kodu gönderemez; her başarım tek seferliktir ve günlük görevler günde en fazla 65 XP verir, bu yüzden sınırsız XP yolu yoktur. Toplam XP = açılan başarımlar + tamamlanan günlük görevler. Hedef üzerindeki su ekstra XP vermez.
+
+### Günlük görevler ve seri koruma
+
+**Günlük görevler:** Her gün 3 görev (`DailyQuestCatalog`). "Hedefini tamamla" (`GOAL_COMPLETE`, 25 XP) her gün vardır; diğer ikisi `EARLY_START` (10:00'dan önce ilk bardak, 15), `MORNING_QUARTER` (12:00'dan önce hedefin %25'i, 20), `AFTERNOON_HALF` (15:00'dan önce %50, 20), `STEADY_SIPS` (5 bardak, 15) ve `SPREAD_OUT` (sabah/öğle/akşam, 20) havuzundan kullanıcı + gün ile sabit seçilir. Görevler saklanmaz, her istekte hesaplanır; tamamlananlar `UserDailyQuests` tablosuna (kullanıcı + gün + görev için tek satır) yazılır. Saat sınırlı görevlerde sadece içildikten en fazla 3 saat sonra kaydedilen su sayılır. Tamamlama, başarım değerlendirmesiyle aynı kilit altında yapılır ve `AchievementEvaluationResponse.completedQuests` ile döner. Günde en fazla 65 XP.
+
+**Seri koruma:** Saklanan bir durum yoktur; `StreakCalculator` geçmişten hesaplar. Üst üste her 7 tamamlanmış günde 1 hak kazanılır, en fazla 2 tutulur. Hedefin kaçırıldığı bir gün, hak varsa seriyi bozmaz (o gün seriye eklenmez). Kazanılmış haklar seri bozulunca da kalır. Bitmemiş bugün ne seriyi bozar ne hak harcar. İstatistik ekranı ve seri başarımları aynı hesaplayıcıyı kullanır.
 
 ### Ödüller
 

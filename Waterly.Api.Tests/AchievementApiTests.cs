@@ -52,7 +52,10 @@ public class AchievementApiTests(DatabaseFixture database) : IDisposable
         var achievementIds = await db.UserAchievements.Where(ua => ua.UserId == me.Id).Select(ua => ua.AchievementId).ToListAsync();
         Assert.Equal(achievementIds.Count, achievementIds.Distinct().Count());
 
-        var earnedXp = await db.UserAchievements.Where(ua => ua.UserId == me.Id).SumAsync(ua => ua.Achievement.XpReward);
+        var earnedXp = await db.UserAchievements.Where(ua => ua.UserId == me.Id).SumAsync(ua => ua.Achievement.XpReward)
+                       + await db.UserDailyQuests.Where(q => q.UserId == me.Id).SumAsync(q => q.XpReward);
+        var questCodes = await db.UserDailyQuests.Where(q => q.UserId == me.Id).Select(q => q.QuestCode).ToListAsync();
+        Assert.Equal(questCodes.Count, questCodes.Distinct().Count());
         var progress = await db.UserProgress.SingleAsync(p => p.UserId == me.Id);
         Assert.Equal(earnedXp, progress.TotalXp);
 

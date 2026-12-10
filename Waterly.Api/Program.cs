@@ -64,6 +64,7 @@ builder.Services.AddScoped<IHydrationService, HydrationService>();
 builder.Services.AddScoped<IReminderService, ReminderService>();
 builder.Services.AddScoped<IStatisticsService, StatisticsService>();
 builder.Services.AddScoped<IHealthService, HealthService>();
+builder.Services.AddScoped<IQuestService, QuestService>();
 builder.Services.AddScoped<IAchievementService, AchievementService>();
 builder.Services.AddScoped<IPreferenceService, PreferenceService>();
 

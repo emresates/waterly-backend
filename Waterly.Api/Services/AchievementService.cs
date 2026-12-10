@@ -20,7 +20,7 @@ namespace Waterly.Api.Services;
 // 4. Earned achievements and rewards are never taken back.
 //
 // This service only depends on the DbContext, so the other services can call it without circular dependencies.
-public partial class AchievementService(AppDbContext db, TimeProvider timeProvider, ILogger<AchievementService> logger) : IAchievementService
+public partial class AchievementService(AppDbContext db, TimeProvider timeProvider, IQuestService questService, ILogger<AchievementService> logger) : IAchievementService
 {
     public const int GlassEquivalentMl = 250;
 
@@ -335,12 +335,19 @@ public partial class AchievementService(AppDbContext db, TimeProvider timeProvid
             state.Unlocked[achievement.Id] = row;
         }
 
+        // Today's daily quests that are reached now pay their XP too.
+        var completedQuests = await questService.CompleteReachedAsync(userId, now, cancellationToken);
+
         await db.SaveChangesAsync(cancellationToken);
 
-        // XP is the sum of what was earned, so it can never be counted twice and repairs itself if it ever drifted.
+        // XP is the sum of what was earned (achievements + daily quests), so it can never be counted twice
+        // and repairs itself if it ever drifted.
         var totalXp = await db.UserAchievements
-            .Where(ua => ua.UserId == userId)
-            .SumAsync(ua => ua.Achievement.XpReward, cancellationToken);
+                          .Where(ua => ua.UserId == userId)
+                          .SumAsync(ua => ua.Achievement.XpReward, cancellationToken)
+                      + await db.UserDailyQuests
+                          .Where(q => q.UserId == userId)
+                          .SumAsync(q => q.XpReward, cancellationToken);
         var level = LevelCalculator.LevelFor(totalXp);
 
         var lastActiveDate = state.Metrics.LastActiveDate;
@@ -367,6 +374,7 @@ public partial class AchievementService(AppDbContext db, TimeProvider timeProvid
         {
             NewlyUnlocked = newlyUnlocked.Select(a => ToResponse(a, state)).ToList(),
             NewRewards = newRewards,
+            CompletedQuests = completedQuests,
             Progress = LevelCalculator.Build(totalXp),
             PreviousLevel = previousLevel,
             LeveledUp = level > previousLevel
