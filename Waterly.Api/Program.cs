@@ -39,6 +39,7 @@ if (Encoding.UTF8.GetByteCount(jwtSettings.SigningKey) < 32)
     throw new InvalidOperationException("Jwt:SigningKey must be at least 32 bytes long. See README.md.");
 }
 builder.Services.Configure<JwtSettings>(jwtSection);
+builder.Services.Configure<RevenueCatSettings>(builder.Configuration.GetSection(RevenueCatSettings.SectionName));
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
 var authPermitLimit = builder.Configuration.GetValue("RateLimiting:AuthPermitLimitPerMinute", 10);
@@ -67,6 +68,8 @@ builder.Services.AddScoped<IHealthService, HealthService>();
 builder.Services.AddScoped<IQuestService, QuestService>();
 builder.Services.AddScoped<IAchievementService, AchievementService>();
 builder.Services.AddScoped<IPreferenceService, PreferenceService>();
+builder.Services.AddScoped<ISubscriptionService, SubscriptionService>();
+builder.Services.AddHttpClient<IRevenueCatClient, RevenueCatClient>(client => client.Timeout = TimeSpan.FromSeconds(10));
 
 // ---------------------------------------------------------------------------
 // Controllers, JSON and validation responses

@@ -46,6 +46,9 @@ public sealed class AchievementMetricsInput
     public IReadOnlyList<AchievementEventSnapshot> Events { get; init; } = [];
     public ReminderSnapshot? Reminder { get; init; }
     public bool HealthConnected { get; init; }
+
+    // Local days with Waterly Plus (more streak freezes), or null. Same rule as the streak endpoint.
+    public Func<DateOnly, bool>? IsPlusDay { get; init; }
 }
 
 public sealed class AchievementMetrics
@@ -165,13 +168,14 @@ public static class AchievementMetricsCalculator
         metrics[AchievementMetric.ReminderActionDays] = reminderDays;
         metrics[AchievementMetric.TimeZonesUsed] = input.DistinctIntakeTimeZones;
 
-        CalculateStreaks(completedDates, input.Today, metrics);
+        CalculateStreaks(completedDates, input.Today, input.IsPlusDay, metrics);
     }
 
     // Same rules as StatisticsService.GetStreakAsync (StreakCalculator, streak freezes included): an
     // unfinished today does not break the current streak. Unlocking uses the longest streak ever,
     // so reaching 30 days at once also unlocks 2, 3, 7, 10, 14 and 21.
-    private static void CalculateStreaks(List<DateOnly> completedDates, DateOnly today, AchievementMetrics metrics)
+    private static void CalculateStreaks(List<DateOnly> completedDates, DateOnly today, Func<DateOnly, bool>? isPlusDay,
+        AchievementMetrics metrics)
     {
         var secondChance = false;
         DateOnly? previous = null;
@@ -187,7 +191,7 @@ public static class AchievementMetricsCalculator
             previous = date;
         }
 
-        var streak = StreakCalculator.Calculate(completedDates, today);
+        var streak = StreakCalculator.Calculate(completedDates, today, isPlusDay);
 
         metrics[AchievementMetric.StreakDays] = streak.Longest;
         metrics[AchievementMetric.SecondChance] = secondChance ? 1 : 0;

@@ -222,6 +222,9 @@ ASP.NET Core'da `:` yerine environment variable'larda `__` (iki alt çizgi) kull
 | `Cors__AllowedOrigins__0`, `__1`, ... | | Tarayıcı istemcileri için izinli origin'ler (wildcard yok) | `https://app.waterly.com` |
 | `RateLimiting__AuthPermitLimitPerMinute` | | IP başına dakikalık login/register/refresh limiti | `10` |
 | `RateLimiting__GeneralPermitLimitPerMinute` | | Kullanıcı (veya IP) başına dakikalık genel limit | `120` |
+| `RevenueCat__SecretApiKey` | Plus için ✅ | RevenueCat gizli REST API anahtarı (`sk_...`). Yoksa satın almalar doğrulanamaz, kimse Plus olmaz | RevenueCat → Project settings → API keys |
+| `RevenueCat__WebhookAuthorization` | Plus için ✅ | RevenueCat webhook'unda ayarlanan Authorization başlığının birebir değeri. Yoksa webhook her isteği reddeder | `Bearer <rastgele uzun değer>` |
+| `RevenueCat__EntitlementId` | | Plus'ı açan entitlement | `plus` |
 | `Swagger__Enabled` | | Development dışında Swagger'ı açar | `false` |
 | `ASPNETCORE_ENVIRONMENT` | | `Development` / `Production` | `Production` |
 | `ASPNETCORE_URLS` | | Dinlenecek adres | `http://+:8080` |
@@ -273,6 +276,9 @@ Hata kodları: `userNotFound`, `emailAlreadyExists`, `invalidCredentials`, `inva
 | GET | `/api/statistics/monthly` | Parametresiz son 30 gün, veya `?year=2026&month=11` |
 | GET | `/api/statistics/streak` | `currentStreak`, `longestStreak`, seri koruma: `freezesAvailable`, `maxFreezes`, `daysUntilNextFreeze`, `frozenDates` |
 | GET | `/api/quests/today` | Bugünün 3 günlük görevi ve ilerlemesi |
+| GET | `/api/subscription` | Waterly Plus durumu (`isPlus`, `expiresAt`, `maxFreezes`) |
+| POST | `/api/subscription/sync` | Satın alma / geri yükleme sonrası: sunucu RevenueCat'e kendisi sorar ve kaydeder |
+| POST | `/api/webhooks/revenuecat` | RevenueCat webhook'u (JWT yok, `Authorization` başlığı ile doğrulanır) |
 | POST / GET | `/api/health/activity` | Günlük aktivite özetleri gönder / listele |
 | GET | `/api/health/recommendation` | `?date` — aktivite bazlı, otomatik değişiklik yapmayan öneri |
 | GET | `/health` | Sunucu ve veritabanı durumu (auth gerekmez) |
@@ -391,7 +397,13 @@ XP yalnızca sunucuda hesaplanır. İstemci XP, seviye veya başarım kodu gönd
 
 **Günlük görevler:** Her gün 3 görev (`DailyQuestCatalog`). "Hedefini tamamla" (`GOAL_COMPLETE`, 25 XP) her gün vardır; diğer ikisi `EARLY_START` (10:00'dan önce ilk bardak, 15), `MORNING_QUARTER` (12:00'dan önce hedefin %25'i, 20), `AFTERNOON_HALF` (15:00'dan önce %50, 20), `STEADY_SIPS` (5 bardak, 15) ve `SPREAD_OUT` (sabah/öğle/akşam, 20) havuzundan kullanıcı + gün ile sabit seçilir. Görevler saklanmaz, her istekte hesaplanır; tamamlananlar `UserDailyQuests` tablosuna (kullanıcı + gün + görev için tek satır) yazılır. Saat sınırlı görevlerde sadece içildikten en fazla 3 saat sonra kaydedilen su sayılır. Tamamlama, başarım değerlendirmesiyle aynı kilit altında yapılır ve `AchievementEvaluationResponse.completedQuests` ile döner. Günde en fazla 65 XP.
 
-**Seri koruma:** Saklanan bir durum yoktur; `StreakCalculator` geçmişten hesaplar. Üst üste her 7 tamamlanmış günde 1 hak kazanılır, en fazla 2 tutulur. Hedefin kaçırıldığı bir gün, hak varsa seriyi bozmaz (o gün seriye eklenmez). Kazanılmış haklar seri bozulunca da kalır. Bitmemiş bugün ne seriyi bozar ne hak harcar. İstatistik ekranı ve seri başarımları aynı hesaplayıcıyı kullanır.
+**Seri koruma:** Saklanan bir durum yoktur; `StreakCalculator` geçmişten hesaplar. Üst üste her 7 tamamlanmış günde 1 hak kazanılır, en fazla 2 tutulur (Waterly Plus olunan günlerde 4; Plus bitince fazlası düşer, Plus'tayken harcanan haklar harcanmış kalır). Hedefin kaçırıldığı bir gün, hak varsa seriyi bozmaz (o gün seriye eklenmez). Kazanılmış haklar seri bozulunca da kalır. Bitmemiş bugün ne seriyi bozar ne hak harcar. İstatistik ekranı ve seri başarımları aynı hesaplayıcıyı kullanır.
+
+### Waterly Plus (abonelik)
+
+Satın alma RevenueCat üzerinden yapılır; mobil uygulama RevenueCat'e kullanıcı id'mizle giriş yapar. **Sunucu istemcinin "Plus'ım" demesine güvenmez:** uygulama satın alma sonrası `POST /api/subscription/sync` çağırır, webhook da her olayda aynı şeyi tetikler. İkisinde de sunucu RevenueCat REST API'sinden (`GET /v1/subscribers/{id}`) `plus` entitlement'ını okur. Her satın alma / yenileme `PlusPeriods` tablosuna bir satır olarak yazılır (kullanıcı + başlangıç için tek satır). İade veya erken bitişte aynı satırın bitişi güncellenir, entitlement tamamen kaybolursa (transfer) süren dönem şimdi biter. Geçmiş dönemler silinmez: seri koruma hesabı hangi günlerin Plus olduğuna bakar.
+
+Sunucuda Plus'ın etkilediği tek şey seri koruma sınırıdır (2 → 4). Plus maskot renkleri, özel renk seçici ve 2 aydan eski istatistik/geçmiş kilidi mobil taraftadır.
 
 ### Ödüller
 

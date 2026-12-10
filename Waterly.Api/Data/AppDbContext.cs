@@ -21,6 +21,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<UserAchievementEvent> UserAchievementEvents => Set<UserAchievementEvent>();
     public DbSet<UserPreferences> UserPreferences => Set<UserPreferences>();
     public DbSet<UserDailyQuest> UserDailyQuests => Set<UserDailyQuest>();
+    public DbSet<PlusPeriod> PlusPeriods => Set<PlusPeriod>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -39,6 +40,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         ConfigureUserAchievementEvent(modelBuilder);
         ConfigureUserPreferences(modelBuilder);
         ConfigureUserDailyQuest(modelBuilder);
+        ConfigurePlusPeriod(modelBuilder);
     }
 
     // DateTimeOffset -> "timestamp with time zone" (always UTC)
@@ -344,6 +346,27 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.HasIndex(e => new { e.UserId, e.EventType, e.DedupeKey }).IsUnique();
 
             entity.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+    }
+
+    private static void ConfigurePlusPeriod(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<PlusPeriod>(entity =>
+        {
+            entity.ToTable("PlusPeriods");
+            entity.HasKey(p => p.Id);
+            entity.Property(p => p.ProductId).HasMaxLength(200).IsRequired();
+            entity.Property(p => p.StartsAt).HasColumnType("timestamp with time zone");
+            entity.Property(p => p.EndsAt).HasColumnType("timestamp with time zone");
+            entity.Property(p => p.UpdatedAt).HasColumnType("timestamp with time zone");
+
+            // One row per purchase / renewal.
+            entity.HasIndex(p => new { p.UserId, p.StartsAt }).IsUnique();
+
+            entity.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(p => p.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

@@ -1379,6 +1379,37 @@ namespace Waterly.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Waterly.Api.Models.PlusPeriod", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("EndsAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ProductId")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset>("StartsAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "StartsAt")
+                        .IsUnique();
+
+                    b.ToTable("PlusPeriods", (string)null);
+                });
+
             modelBuilder.Entity("Waterly.Api.Models.RefreshToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1997,6 +2028,15 @@ namespace Waterly.Api.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Waterly.Api.Models.PlusPeriod", b =>
+                {
+                    b.HasOne("Waterly.Api.Models.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Waterly.Api.Models.RefreshToken", b =>

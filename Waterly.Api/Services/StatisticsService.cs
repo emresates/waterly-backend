@@ -73,7 +73,8 @@ public class StatisticsService(
 
     public async Task<StreakResponse> GetStreakAsync(Guid userId, CancellationToken cancellationToken)
     {
-        var today = await GetTodayAsync(userId, cancellationToken);
+        var timeZone = await userService.GetTimeZoneAsync(userId, cancellationToken);
+        var today = DateTimeHelper.GetToday(timeProvider, timeZone);
         var start = await hydrationService.GetTrackingStartDateAsync(userId, cancellationToken);
         if (start > today)
         {
@@ -84,7 +85,9 @@ public class StatisticsService(
         var days = await hydrationService.GetDailyProgressRangeAsync(userId, start, today, cancellationToken);
 
         var todayCompleted = days[^1].GoalCompleted;
-        var streak = StreakCalculator.Calculate(days.Where(d => d.GoalCompleted).Select(d => d.Date), today);
+        var plusPeriods = await db.PlusPeriods.AsNoTracking().Where(p => p.UserId == userId).ToListAsync(cancellationToken);
+        var streak = StreakCalculator.Calculate(days.Where(d => d.GoalCompleted).Select(d => d.Date), today,
+            PlusCalendar.DayCheck(plusPeriods, timeZone));
 
         return new StreakResponse
         {
@@ -93,7 +96,7 @@ public class StatisticsService(
             TodayCompleted = todayCompleted,
             LastCompletedDate = streak.LastCompletedDate,
             FreezesAvailable = streak.FreezesAvailable,
-            MaxFreezes = StreakCalculator.MaxFreezes,
+            MaxFreezes = streak.MaxFreezes,
             DaysUntilNextFreeze = streak.DaysUntilNextFreeze,
             // Recent ones only: enough for the app to mark them in the calendar.
             FrozenDates = streak.FrozenDates.Where(d => d >= today.AddDays(-62)).ToList()

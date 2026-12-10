@@ -547,6 +547,8 @@ public partial class AchievementService(AppDbContext db, TimeProvider timeProvid
                 r.DefaultGlassMl, r.SoundEnabled, r.VibrationEnabled, r.UpdatedAt))
             .FirstOrDefaultAsync(cancellationToken);
 
+        var plusPeriods = await db.PlusPeriods.AsNoTracking().Where(p => p.UserId == userId).ToListAsync(cancellationToken);
+
         // Only real data from Apple Health / Health Connect counts, not manually typed values or empty days.
         var healthConnected = await db.DailyActivities.AnyAsync(a => a.UserId == userId
             && a.Source != ActivitySource.Manual
@@ -563,7 +565,8 @@ public partial class AchievementService(AppDbContext db, TimeProvider timeProvid
             IntakeRecordedDates = recordedDates,
             Events = events,
             Reminder = reminder,
-            HealthConnected = healthConnected
+            HealthConnected = healthConnected,
+            IsPlusDay = PlusCalendar.DayCheck(plusPeriods, user.TimeZone)
         });
         return (metrics, user.TimeZone, goals);
     }

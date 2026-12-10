@@ -10,7 +10,7 @@ using Waterly.Api.DTOs.Responses;
 namespace Waterly.Api.Tests.Infrastructure;
 
 // Runs the whole API in memory (real middleware, real JWT, real PostgreSQL) for HTTP level tests.
-public sealed class WaterlyApiFactory(DatabaseFixture database) : WebApplicationFactory<Program>
+public class WaterlyApiFactory(DatabaseFixture database) : WebApplicationFactory<Program>
 {
     public static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
