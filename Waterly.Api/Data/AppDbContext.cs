@@ -106,6 +106,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.Property(i => i.CreatedAt).HasColumnType("timestamp with time zone");
             entity.Property(i => i.UpdatedAt).HasColumnType("timestamp with time zone");
             entity.Property(i => i.Source).HasConversion<string>().HasMaxLength(32);
+            entity.Property(i => i.DrinkType).HasConversion<string>().HasMaxLength(32);
 
             // Idempotency: the same client event can only be stored once per user.
             entity.HasIndex(i => new { i.UserId, i.ClientEventId }).IsUnique();

@@ -139,10 +139,13 @@ public class HydrationService(
 
         var now = timeProvider.GetUtcNow();
         EnsureValidAmount(request.AmountMl);
+        var drinkType = EnsureValidDrinkType(request.DrinkType ?? intake.DrinkType);
         var consumedAt = EnsureValidConsumedAt(request.ConsumedAt!.Value, now);
         var timeZone = ResolveTimeZone(request.TimeZone, intake.TimeZone);
 
-        intake.AmountMl = request.AmountMl;
+        intake.DrinkType = drinkType;
+        intake.VolumeMl = request.AmountMl;
+        intake.AmountMl = DrinkCatalog.HydrationMl(drinkType, request.AmountMl);
         intake.ConsumedAt = consumedAt;
         intake.TimeZone = timeZone;
         intake.LocalDate = DateTimeHelper.ToLocalDate(consumedAt, timeZone);
@@ -270,6 +273,7 @@ public class HydrationService(
         {
             throw AppException.BadRequest(ErrorCodes.ValidationFailed, "Geçersiz kayıt kaynağı. Manual veya ReminderNotification olmalıdır.");
         }
+        var drinkType = EnsureValidDrinkType(request.DrinkType ?? DrinkType.Water);
 
         var intake = new WaterIntake
         {
@@ -277,7 +281,9 @@ public class HydrationService(
             UserId = userId,
             ClientEventId = clientEventId,
             Source = source,
-            AmountMl = request.AmountMl,
+            DrinkType = drinkType,
+            VolumeMl = request.AmountMl,
+            AmountMl = DrinkCatalog.HydrationMl(drinkType, request.AmountMl),
             ConsumedAt = consumedAt,
             TimeZone = timeZone,
             LocalDate = DateTimeHelper.ToLocalDate(consumedAt, timeZone),
@@ -321,6 +327,11 @@ public class HydrationService(
         }
     }
 
+    private static DrinkType EnsureValidDrinkType(DrinkType drinkType) =>
+        Enum.IsDefined(drinkType)
+            ? drinkType
+            : throw AppException.BadRequest(ErrorCodes.ValidationFailed, "Geçersiz içecek türü.");
+
     private static DateTimeOffset EnsureValidConsumedAt(DateTimeOffset consumedAt, DateTimeOffset now)
     {
         if (consumedAt > now + AllowedClockSkew)
@@ -362,6 +373,8 @@ public class HydrationService(
         Id = intake.Id,
         ClientEventId = intake.ClientEventId,
         AmountMl = intake.AmountMl,
+        VolumeMl = intake.VolumeMl > 0 ? intake.VolumeMl : intake.AmountMl,
+        DrinkType = intake.DrinkType,
         ConsumedAt = intake.ConsumedAt,
         LocalDate = intake.LocalDate,
         LocalTime = DateTimeHelper.ToLocalTime(intake.ConsumedAt, intake.TimeZone).ToString("HH:mm"),

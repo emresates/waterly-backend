@@ -4,7 +4,14 @@ public class WaterIntake
 {
     public Guid Id { get; set; }
     public Guid UserId { get; set; }
+    // Water effect of the drink in ml. Goals, statistics, achievements and quests all sum this value.
+    // For plain water it equals VolumeMl; for other drinks it is VolumeMl x hydration factor.
     public int AmountMl { get; set; }
+
+    // What the user actually drank, in ml.
+    public int VolumeMl { get; set; }
+
+    public DrinkType DrinkType { get; set; } = DrinkType.Water;
 
     // The real moment the water was consumed, stored in UTC.
     public DateTimeOffset ConsumedAt { get; set; }

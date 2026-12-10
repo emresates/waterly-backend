@@ -5,8 +5,12 @@ namespace Waterly.Api.DTOs.Hydration;
 
 public class AddIntakeRequest
 {
+    // The volume of the drink in ml (for plain water this is also the water effect).
     // Range is checked in HydrationService so the app receives the specific "invalidWaterAmount" error code.
     public int AmountMl { get; set; }
+
+    // Optional. Water when omitted. The server turns AmountMl into the water effect for this drink.
+    public DrinkType? DrinkType { get; set; }
 
     // When the water was consumed. If omitted, the server time is used.
     // Offline clients should always send the original time.
